@@ -1,0 +1,37 @@
+# Midnight Land Navigation
+
+Midnight Land Navigation is an Android app project built with Kotlin and Jetpack Compose. The current build opens to a starter greeting screen.
+
+## Set up the project
+
+1. Open the repository root in Android Studio.
+2. Install Android SDK Platform 37 through SDK Manager. Install Android SDK Platform-Tools if you plan to use `adb`.
+3. Sync the project with Gradle. The Gradle wrapper pins Gradle 9.6.0, and the project requests JDK 25 for the Gradle daemon. For command-line builds, make JDK 25 available and set `JAVA_HOME` to its installation directory if needed.
+
+The app supports Android API 24 and later. Android Studio configures the SDK path in `local.properties`. For a command-line setup, set `ANDROID_HOME` to your Android SDK directory.
+
+## Build and test
+
+From the repository root on Linux or macOS, run:
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+
+On Windows, run:
+
+```bat
+gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Run `:app:connectedDebugAndroidTest` with the Gradle wrapper to run instrumented tests on a connected phone or emulator.
+
+## Install on a phone
+
+Use Android Studio's Run action or enable USB debugging, connect and authorize the phone, and run the installer from the repository root in Bash:
+
+```sh
+bash Scripts/install_android_app.sh
+```
+
+Use `--serial DEVICE` to select a device from `adb devices -l` or `--install-only` to reuse the existing debug APK.

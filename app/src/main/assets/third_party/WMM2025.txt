@@ -1,0 +1,6 @@
+Wmm2025.java is adapted from Android Open Source Project GeomagneticField.java,
+Copyright (C) 2009 The Android Open Source Project. See Apache-2.0.txt.
+
+The WMM2025 coefficients produced by NOAA/NCEI are U.S. Government material
+and are not subject to U.S. copyright protection.
+https://www.ncei.noaa.gov/products/world-magnetic-model

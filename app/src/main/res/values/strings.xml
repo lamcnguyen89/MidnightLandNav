@@ -11,6 +11,8 @@
     <string name="west">West</string>
     <string name="northwest">Northwest</string>
     <string name="compass_degrees">%1$d°</string>
+    <string name="back_azimuth">Back azimuth · %1$d°</string>
+    <string name="invert_colors">Invert colors</string>
     <string name="compass_no_heading">—</string>
     <string name="magnetic_north">Magnetic north</string>
     <string name="true_north">True north · %1$s</string>
@@ -24,7 +26,13 @@
     <string name="declination_setting">Declination</string>
     <string name="declination_east">%1$.1f° E</string>
     <string name="declination_west">%1$.1f° W</string>
-    <string name="declination_degrees">Degrees (0–180)</string>
+    <string name="manual_declination_east">%1$d° %2$s′ E</string>
+    <string name="manual_declination_west">%1$d° %2$s′ W</string>
+    <string name="declination_positive">+ East</string>
+    <string name="declination_negative">− West</string>
+    <string name="declination_degrees">Degrees</string>
+    <string name="declination_minutes">Minutes</string>
+    <string name="declination_range">Enter 0–180° and less than 60′. At 180°, enter 0′.</string>
     <string name="wmm_unavailable">GPS declination unavailable for this fix</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>

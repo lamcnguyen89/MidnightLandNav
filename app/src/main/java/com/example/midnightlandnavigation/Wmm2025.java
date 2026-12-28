@@ -23,7 +23,8 @@ package com.example.midnightlandnavigation;
  * Earth, and in particular, to compute the magnetic declination from true
  * north.
  *
- * Uses NOAA's World Magnetic Model 2025 (2025 through 2029).
+ * Uses NOAA's World Magnetic Model 2025 (2025 through 2029). The caller checks the
+ * usable model range and horizontal field strength before applying a correction.
  */
 final class Wmm2025 {
     // The magnetic field at a given point, in nanoteslas in geodetic

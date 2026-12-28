@@ -45,6 +45,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    // Convert WGS 84 positions to MGRS and UTM on the device.
     implementation(libs.nga.mgrs)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

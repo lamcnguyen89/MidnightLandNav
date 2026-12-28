@@ -1,58 +1,59 @@
 package com.example.midnightlandnavigation.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+// Reuse the same foreground and background across Material roles so controls, dialogs, and
+// both tabs switch together. Container roles that need emphasis use the opposite pair.
+private fun highContrastColors(foreground: Color, background: Color) = lightColorScheme(
+    primary = foreground,
+    onPrimary = background,
+    primaryContainer = foreground,
+    onPrimaryContainer = background,
+    inversePrimary = background,
+    secondary = foreground,
+    onSecondary = background,
+    secondaryContainer = foreground,
+    onSecondaryContainer = background,
+    tertiary = foreground,
+    onTertiary = background,
+    tertiaryContainer = foreground,
+    onTertiaryContainer = background,
+    background = background,
+    onBackground = foreground,
+    surface = background,
+    onSurface = foreground,
+    surfaceVariant = background,
+    onSurfaceVariant = foreground,
+    surfaceTint = Color.Transparent,
+    inverseSurface = foreground,
+    inverseOnSurface = background,
+    error = foreground,
+    onError = background,
+    errorContainer = foreground,
+    onErrorContainer = background,
+    outline = foreground,
+    outlineVariant = foreground,
+    scrim = Color.Black,
+    surfaceBright = background,
+    surfaceDim = background,
+    surfaceContainer = background,
+    surfaceContainerHigh = background,
+    surfaceContainerHighest = background,
+    surfaceContainerLow = background,
+    surfaceContainerLowest = background,
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
-)
+private val WhiteBackground = highContrastColors(Color.Black, Color.White)
+private val BlackBackground = highContrastColors(Color.White, Color.Black)
 
 @Composable
-fun MidnightLandNavigationTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
+fun MidnightLandNavigationTheme(invertColors: Boolean, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = if (invertColors) BlackBackground else WhiteBackground,
         typography = Typography,
-        content = content
+        content = content,
     )
 }

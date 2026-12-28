@@ -4,11 +4,13 @@ import android.location.Location
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -20,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,21 +45,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.text.NumberFormat
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 private const val STALE_FIX_SECONDS = 15L
 
+/** Renders the active tab from activity state and sends settings changes back through callbacks. */
 @Composable
 internal fun NavigationScreen(
     tab: NavigationTab,
     onTabChanged: (NavigationTab) -> Unit,
+    invertColors: Boolean,
+    onInvertColors: () -> Unit,
     compassReading: CompassReading,
     hasCompass: Boolean,
     declinationMode: DeclinationMode,
@@ -86,6 +94,7 @@ internal fun NavigationScreen(
             }
             when (tab) {
                 NavigationTab.COMPASS -> {
+                    // Evaluate the model once per usable fix instead of on every compass event or clock tick.
                     val gpsCorrection = if (declinationMode == DeclinationMode.GPS && hasFreshFix) {
                         remember(fix) {
                             gpsDeclination(
@@ -98,6 +107,7 @@ internal fun NavigationScreen(
                     CompassPage(
                         compassReading, hasCompass, declinationMode, manualDeclination,
                         gpsCorrection, onDeclinationChanged, gpsState, hasFreshFix, onGpsAction,
+                        invertColors, onInvertColors,
                     )
                 }
                 NavigationTab.GPS -> GpsPage(
@@ -111,10 +121,12 @@ internal fun NavigationScreen(
 
 @Composable
 private fun fixAgeSeconds(fix: Location): Long {
+    // Use the same monotonic clock as Location so wall-clock changes cannot make a fix appear fresher.
     val elapsedNanos = fix.elapsedRealtimeNanos
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var now by remember(elapsedNanos) { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
     LaunchedEffect(lifecycle, elapsedNanos) {
+        // A stationary receiver may stop sending updates. Keep the displayed age moving while resumed.
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 now = SystemClock.elapsedRealtimeNanos()
@@ -136,8 +148,11 @@ private fun CompassPage(
     gpsState: GpsState,
     hasFreshFix: Boolean,
     onGpsAction: () -> Unit,
+    invertColors: Boolean,
+    onInvertColors: () -> Unit,
 ) {
     var showDeclination by rememberSaveable { mutableStateOf(false) }
+    // Use the same north reference for the heading, moving card, and reciprocal heading.
     val correction = when (mode) {
         DeclinationMode.MAGNETIC -> null
         DeclinationMode.MANUAL -> manualDeclination
@@ -145,51 +160,78 @@ private fun CompassPage(
     }
     val heading = reading.degrees?.let { heading(it, correction) }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Leave headroom for the readouts and controls. Scrolling keeps them reachable on short displays.
+        val dialLimit = (maxHeight - 230.dp).coerceIn(220.dp, 560.dp)
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (heading != null) {
-                Text(stringResource(heading.direction.label), style = MaterialTheme.typography.headlineLarge)
-            }
-            Text(
-                text = if (heading != null) stringResource(R.string.compass_degrees, heading.degrees)
-                    else stringResource(R.string.compass_no_heading),
-                style = MaterialTheme.typography.displayLarge,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (heading != null) {
-                val reference = if (correction == null) stringResource(R.string.magnetic_north)
-                    else stringResource(R.string.true_north, declinationLabel(correction))
-                Text(reference, style = MaterialTheme.typography.bodyMedium)
-            } else {
-                val message = when {
-                    !hasCompass -> R.string.no_compass
-                    reading.needsLeveling -> R.string.level_compass
-                    else -> R.string.waiting_for_compass
+            Column(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (heading != null) {
+                    Text(stringResource(heading.direction.label), style = MaterialTheme.typography.headlineLarge)
                 }
-                Text(stringResource(message), textAlign = TextAlign.Center)
+                Text(
+                    text = if (heading != null) stringResource(R.string.compass_degrees, heading.degrees)
+                        else stringResource(R.string.compass_no_heading),
+                    style = MaterialTheme.typography.displayLarge,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (heading != null) {
+                    val reference = if (correction == null) stringResource(R.string.magnetic_north)
+                        else stringResource(R.string.true_north, declinationLabel(correction, mode))
+                    Text(reference, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    val message = when {
+                        !hasCompass -> R.string.no_compass
+                        reading.needsLeveling -> R.string.level_compass
+                        else -> R.string.waiting_for_compass
+                    }
+                    Text(stringResource(message), textAlign = TextAlign.Center)
+                }
             }
-        }
 
-        OutlinedButton(onClick = { showDeclination = true }) {
-            Text(stringResource(R.string.declination_setting))
-        }
-        if (reading.needsCalibration) {
-            Text(stringResource(R.string.compass_calibration), textAlign = TextAlign.Center)
-        }
-        if (mode == DeclinationMode.GPS && gpsCorrection == null) {
-            if (hasFreshFix) {
-                Text(stringResource(R.string.wmm_unavailable), textAlign = TextAlign.Center)
-            } else {
-                GpsStatus(gpsState, hasFix = false, onGpsAction)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(onClick = { showDeclination = true }, modifier = Modifier.weight(1f, fill = false)) {
+                    Text(stringResource(R.string.declination_setting))
+                }
+                FilterChip(
+                    selected = invertColors,
+                    onClick = onInvertColors,
+                    label = { Text(stringResource(R.string.invert_colors)) },
+                    modifier = Modifier.weight(1f, fill = false),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                )
+            }
+            CompassDial(heading?.azimuth, Modifier.widthIn(max = dialLimit))
+            if (heading != null) {
+                Text(
+                    stringResource(R.string.back_azimuth, heading.backAzimuth),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+            if (reading.needsCalibration) {
+                Text(stringResource(R.string.compass_calibration), textAlign = TextAlign.Center)
+            }
+            if (mode == DeclinationMode.GPS && gpsCorrection == null) {
+                if (hasFreshFix) {
+                    Text(stringResource(R.string.wmm_unavailable), textAlign = TextAlign.Center)
+                } else {
+                    GpsStatus(gpsState, hasFix = false, onGpsAction)
+                }
             }
         }
     }
@@ -203,8 +245,21 @@ private fun CompassPage(
 }
 
 @Composable
-private fun declinationLabel(degrees: Float): String =
-    stringResource(if (degrees < 0) R.string.declination_west else R.string.declination_east, abs(degrees))
+private fun declinationLabel(degrees: Float, mode: DeclinationMode): String {
+    if (mode == DeclinationMode.MANUAL) {
+        val parts = DeclinationParts.fromDecimalDegrees(degrees)
+        val minutes = remember(parts.minutes) {
+            NumberFormat.getNumberInstance().apply {
+                minimumIntegerDigits = 2
+                maximumFractionDigits = 3
+            }.format(parts.minutes)
+        }
+        val label = if (degrees < 0) R.string.manual_declination_west else R.string.manual_declination_east
+        return stringResource(label, parts.degrees, minutes)
+    }
+    val label = if (degrees < 0) R.string.declination_west else R.string.declination_east
+    return stringResource(label, abs(degrees))
+}
 
 @Composable
 private fun DeclinationDialog(
@@ -213,10 +268,16 @@ private fun DeclinationDialog(
     onDismiss: () -> Unit,
     onSave: (DeclinationMode, Float) -> Unit,
 ) {
+    // Keep edits local to the dialog until Save. A recreated activity can restore the draft fields.
     var selection by rememberSaveable { mutableStateOf(mode) }
-    var input by rememberSaveable { mutableStateOf(abs(manualDeclination).toString()) }
+    val initial = remember(manualDeclination) { DeclinationParts.fromDecimalDegrees(manualDeclination) }
+    var degreesInput by rememberSaveable { mutableStateOf(initial.degrees.toString()) }
+    var minutesInput by rememberSaveable { mutableStateOf(initial.minutes.toString().removeSuffix(".0")) }
     var west by rememberSaveable { mutableStateOf(manualDeclination < 0) }
-    val magnitude = input.trim().replace(',', '.').toFloatOrNull()?.takeIf { it in 0f..180f }
+    val degrees = degreesInput.trim().toIntOrNull()
+    val minutes = minutesInput.trim().replace(',', '.').toFloatOrNull()
+    val parts = if (degrees != null && minutes != null) DeclinationParts(degrees, minutes) else null
+    val manualValue = parts?.toDecimalDegrees(west)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -238,31 +299,58 @@ private fun DeclinationDialog(
                     }
                 }
                 if (selection == DeclinationMode.MANUAL) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        label = { Text(stringResource(R.string.declination_degrees)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        isError = input.isNotBlank() && magnitude == null,
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !west, onClick = { west = false }, label = { Text(stringResource(R.string.east)) })
-                        FilterChip(selected = west, onClick = { west = true }, label = { Text(stringResource(R.string.west)) })
+                        FilterChip(
+                            selected = !west, onClick = { west = false },
+                            label = { Text(stringResource(R.string.declination_positive)) },
+                        )
+                        FilterChip(
+                            selected = west, onClick = { west = true },
+                            label = { Text(stringResource(R.string.declination_negative)) },
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = degreesInput,
+                            onValueChange = { degreesInput = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(R.string.declination_degrees)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                            singleLine = true,
+                            isError = degreesInput.isNotBlank() && (degrees == null || degrees !in 0..180),
+                        )
+                        OutlinedTextField(
+                            value = minutesInput,
+                            onValueChange = { minutesInput = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text(stringResource(R.string.declination_minutes)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            singleLine = true,
+                            isError = minutesInput.isNotBlank() &&
+                                (minutes == null || minutes !in 0f..<60f || (degrees == 180 && minutes != 0f)),
+                        )
+                    }
+                    if (degreesInput.isNotBlank() && minutesInput.isNotBlank() && manualValue == null) {
+                        Text(
+                            text = stringResource(R.string.declination_range),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = selection != DeclinationMode.MANUAL || magnitude != null,
+                enabled = selection != DeclinationMode.MANUAL || manualValue != null,
                 onClick = {
-                    val degrees = if (selection == DeclinationMode.MANUAL && magnitude != null) {
-                        if (west) -magnitude else magnitude
+                    val value = if (selection == DeclinationMode.MANUAL && manualValue != null) {
+                        // Retain the original precision when the rounded fields and direction were left as shown.
+                        if (parts == initial && west == (manualDeclination < 0)) manualDeclination else manualValue
                     } else {
                         manualDeclination
                     }
-                    onSave(selection, degrees)
+                    onSave(selection, value)
                 },
             ) { Text(stringResource(R.string.save)) }
         },
@@ -311,11 +399,13 @@ private fun GpsPage(
         if (!hasFreshFix) {
             GpsStatus(gpsState, hasFix = fix != null, onGpsAction)
         }
+        // Keep showing the last fix with its age when updates stop. The activity clears it if access is revoked.
         if (fix != null && fixAge != null && gpsState != GpsState.NEEDS_PERMISSION) {
             Text(
                 stringResource(if (hasFreshFix) R.string.fix_age else R.string.last_fix_age, fixAge),
                 style = MaterialTheme.typography.labelLarge,
             )
+            // A format change uses the same fix. Age updates alone do not need another grid conversion.
             val coordinate = remember(fix, format) { format.format(fix.latitude, fix.longitude) }
             if (coordinate != null) {
                 SelectionContainer {
@@ -355,6 +445,7 @@ private fun GpsPage(
 
 @Composable
 private fun GpsStatus(state: GpsState, hasFix: Boolean, onGpsAction: () -> Unit) {
+    // Only show an action when the user can resolve the state through permission or location settings.
     val message = when (state) {
         GpsState.UNAVAILABLE -> R.string.no_gps
         GpsState.NEEDS_PERMISSION -> R.string.precise_location_needed

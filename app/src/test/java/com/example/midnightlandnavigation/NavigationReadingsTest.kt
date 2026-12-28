@@ -7,10 +7,39 @@ import org.junit.Test
 class NavigationReadingsTest {
     @Test
     fun headingWrapsAcrossNorthAndAppliesDeclinationInBothDirections() {
-        assertEquals(Heading(0, Direction.NORTH), heading(359.7f, null))
-        assertEquals(Heading(10, Direction.NORTH), heading(350f, 20f))
-        assertEquals(Heading(315, Direction.NORTHWEST), heading(5f, -50f))
-        assertEquals(Heading(180, Direction.SOUTH), heading(-180f, null))
+        assertEquals(Heading(359.7f, Direction.NORTH), heading(359.7f, null))
+        assertEquals(Heading(10f, Direction.NORTH), heading(350f, 20f))
+        assertEquals(Heading(315f, Direction.NORTHWEST), heading(5f, -50f))
+        assertEquals(Heading(180f, Direction.SOUTH), heading(-180f, null))
+    }
+
+    @Test
+    fun backAzimuthUsesTheCorrectedHeadingToTheNearestDegree() {
+        assertEquals(180, heading(359.7f, null).backAzimuth)
+        assertEquals(0, heading(179.7f, null).backAzimuth)
+        assertEquals(359, heading(179.4f, null).backAzimuth)
+        val corrected = heading(56.2f, -12.5f)
+        assertEquals(44, corrected.degrees)
+        assertEquals(224, corrected.backAzimuth)
+    }
+
+    @Test
+    fun manualDeclinationConvertsPreviouslySavedValuesAndAppliesTheSign() {
+        val parts = DeclinationParts.fromDecimalDegrees(-12.25f)
+        assertEquals(DeclinationParts(12, 15f), parts)
+        assertEquals(-12.25f, parts.toDecimalDegrees(west = true)!!, 0f)
+        assertEquals(12.25f, parts.toDecimalDegrees(west = false)!!, 0f)
+        assertEquals(DeclinationParts(13, 0f), DeclinationParts.fromDecimalDegrees(12.999999f))
+        assertEquals(-0.125f, DeclinationParts(0, 7.5f).toDecimalDegrees(west = true)!!, 0f)
+    }
+
+    @Test
+    fun manualDeclinationRejectsOutOfRangeDegreesAndMinutes() {
+        assertEquals(-180f, DeclinationParts(180, 0f).toDecimalDegrees(west = true)!!, 0f)
+        assertNull(DeclinationParts(181, 0f).toDecimalDegrees(west = false))
+        assertNull(DeclinationParts(180, 1f).toDecimalDegrees(west = false))
+        assertNull(DeclinationParts(12, 60f).toDecimalDegrees(west = false))
+        assertNull(DeclinationParts(12, Float.NaN).toDecimalDegrees(west = false))
     }
 
     @Test

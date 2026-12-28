@@ -2,7 +2,7 @@
 
 Midnight Land Navigation is an offline compass and GPS app built with Kotlin and Jetpack Compose.
 
-- **Compass** shows degrees and one of eight directions. Open **Declination** to choose magnetic north, enter a manual correction in degrees east or west, or calculate the correction from a fresh GPS fix using the bundled WMM2025 model. GPS mode displays magnetic north while a correction is unavailable.
+- **Compass** shows degrees and one of eight directions. Open **Declination** to choose magnetic north, enter a manual correction in degrees and minutes with **+ East** or **− West**, or calculate the correction from a fresh GPS fix using the bundled WMM2025 model. GPS mode displays magnetic north while a correction is unavailable.
 - **GPS** shows satellite coordinates in decimal degrees, degrees and decimal minutes, degrees, minutes and seconds, MGRS, or UTM. The screen shows how old the fix is and lets you view estimated horizontal accuracy in meters or feet. MGRS and UTM are available between 80° S and 84° N.
 
 The GPS tab and GPS-based declination use Android’s **Precise location** permission while the app is open. The compass and manual correction work without location access.
@@ -40,3 +40,5 @@ bash Scripts/install_android_app.sh
 ```
 
 Use `--serial DEVICE` to select a device from `adb devices -l` or `--install-only` to reuse the existing debug APK.
+
+[Code flow and project map](Documents/Code_Flow.md)

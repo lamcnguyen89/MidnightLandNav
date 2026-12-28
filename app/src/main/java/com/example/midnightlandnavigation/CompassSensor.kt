@@ -7,12 +7,14 @@ import android.hardware.SensorManager
 import android.view.Surface
 import kotlin.math.hypot
 
+/** Magnetic azimuth in screen coordinates, or a status explaining why the UI should wait. */
 internal data class CompassReading(
     val degrees: Float? = null,
     val needsCalibration: Boolean = false,
     val needsLeveling: Boolean = false,
 )
 
+/** Converts Android orientation events into headings relative to the top edge of the screen. */
 internal class CompassSensor(
     private val sensors: SensorManager,
     private val displayRotation: () -> Int,
@@ -21,6 +23,7 @@ internal class CompassSensor(
     private val rotationVector = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     private val accelerometer = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     private val magnetometer = sensors.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    // Reuse the matrix and vector buffers for the lifetime of the listener.
     private val rotation = FloatArray(9)
     private val screenRotation = FloatArray(9)
     private val orientation = FloatArray(3)
@@ -31,6 +34,7 @@ internal class CompassSensor(
     private var needsCalibration = false
 
     fun start(): Boolean {
+        // Prefer Android's fused rotation sensor. Fall back to gravity and the magnetic field when needed.
         val delay = SensorManager.SENSOR_DELAY_UI
         if (rotationVector != null && sensors.registerListener(this, rotationVector, delay)) {
             return true
@@ -41,7 +45,7 @@ internal class CompassSensor(
         ) {
             return true
         }
-        stop()
+        stop() // The first fallback listener may have registered even if the second failed.
         return false
     }
 
@@ -59,6 +63,7 @@ internal class CompassSensor(
                 SensorManager.getRotationMatrixFromVector(rotation, event.values)
             }
             Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_MAGNETIC_FIELD -> {
+                // These sources report independently. Keep the latest vector from each before building the matrix.
                 if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
                     event.values.copyInto(gravity, endIndex = 3)
                     hasGravity = true
@@ -76,6 +81,7 @@ internal class CompassSensor(
             else -> return
         }
 
+        // Sensor axes follow the device's natural orientation. Remap them to the currently displayed orientation.
         val (xAxis, yAxis) = when (displayRotation()) {
             Surface.ROTATION_90 -> SensorManager.AXIS_Y to SensorManager.AXIS_MINUS_X
             Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Y
@@ -91,6 +97,7 @@ internal class CompassSensor(
         }
 
         SensorManager.getOrientation(screenRotation, orientation)
+        // The first orientation angle is azimuth in radians. The navigation layer handles declination and normalization.
         val degrees = Math.toDegrees(orientation[0].toDouble()).toFloat()
         onReading(CompassReading(degrees, needsCalibration))
     }

@@ -7,10 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -77,11 +82,31 @@ internal fun NavigationScreen(
     onCoordinateFormatChanged: (CoordinateFormat) -> Unit,
     accuracyInFeet: Boolean,
     onAccuracyUnitChanged: (Boolean) -> Unit,
+    paceContent: @Composable (gpsReady: Boolean) -> Unit,
 ) {
     val fixAge = fix?.let { fixAgeSeconds(it) }
     val hasFreshFix = gpsState == GpsState.ENABLED && fixAge != null && fixAge < STALE_FIX_SECONDS
 
-    Scaffold { contentPadding ->
+    Scaffold(
+        bottomBar = {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                FilterChip(
+                    selected = invertColors,
+                    onClick = onInvertColors,
+                    label = { Text(stringResource(R.string.invert_colors)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                )
+            }
+        },
+    ) { contentPadding ->
         Column(Modifier.fillMaxSize().padding(contentPadding)) {
             PrimaryTabRow(selectedTabIndex = tab.ordinal) {
                 NavigationTab.entries.forEach { page ->
@@ -107,13 +132,13 @@ internal fun NavigationScreen(
                     CompassPage(
                         compassReading, hasCompass, declinationMode, manualDeclination,
                         gpsCorrection, onDeclinationChanged, gpsState, hasFreshFix, onGpsAction,
-                        invertColors, onInvertColors,
                     )
                 }
                 NavigationTab.GPS -> GpsPage(
                     coordinateFormat, onCoordinateFormatChanged, accuracyInFeet, onAccuracyUnitChanged,
                     gpsState, fix, fixAge, hasFreshFix, onGpsAction,
                 )
+                NavigationTab.PACE_COUNT -> paceContent(hasFreshFix && fixAge < PACE_FRESH_FIX_SECONDS)
             }
         }
     }
@@ -148,8 +173,6 @@ private fun CompassPage(
     gpsState: GpsState,
     hasFreshFix: Boolean,
     onGpsAction: () -> Unit,
-    invertColors: Boolean,
-    onInvertColors: () -> Unit,
 ) {
     var showDeclination by rememberSaveable { mutableStateOf(false) }
     // Use the same north reference for the heading, moving card, and reciprocal heading.
@@ -197,23 +220,8 @@ private fun CompassPage(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(onClick = { showDeclination = true }, modifier = Modifier.weight(1f, fill = false)) {
-                    Text(stringResource(R.string.declination_setting))
-                }
-                FilterChip(
-                    selected = invertColors,
-                    onClick = onInvertColors,
-                    label = { Text(stringResource(R.string.invert_colors)) },
-                    modifier = Modifier.weight(1f, fill = false),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                )
+            OutlinedButton(onClick = { showDeclination = true }) {
+                Text(stringResource(R.string.declination_setting))
             }
             CompassDial(heading?.azimuth, Modifier.widthIn(max = dialLimit))
             if (heading != null) {
@@ -444,7 +452,7 @@ private fun GpsPage(
 }
 
 @Composable
-private fun GpsStatus(state: GpsState, hasFix: Boolean, onGpsAction: () -> Unit) {
+internal fun GpsStatus(state: GpsState, hasFix: Boolean, onGpsAction: () -> Unit) {
     // Only show an action when the user can resolve the state through permission or location settings.
     val message = when (state) {
         GpsState.UNAVAILABLE -> R.string.no_gps

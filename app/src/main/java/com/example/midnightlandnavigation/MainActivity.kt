@@ -11,8 +11,10 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -29,6 +31,7 @@ import com.example.midnightlandnavigation.ui.theme.MidnightLandNavigationTheme
 internal enum class NavigationTab(val label: Int) {
     COMPASS(R.string.compass_tab),
     GPS(R.string.gps_tab),
+    PACE_COUNT(R.string.pace_tab),
 }
 
 internal enum class GpsState {
@@ -45,6 +48,10 @@ class MainActivity : ComponentActivity() {
     private var coordinateFormat by mutableStateOf(CoordinateFormat.DECIMAL_DEGREES)
     private var accuracyInFeet by mutableStateOf(false)
     private var invertColors by mutableStateOf(false)
+    private var savedPaceSteps by mutableStateOf<Int?>(null)
+    private var stepPermission by mutableStateOf(false)
+    private var paceStartFailed by mutableStateOf(false)
+    private val paceTracker by lazy { PaceTracker(getSystemService(SensorManager::class.java), ::savePaceSteps) }
 
     // Keep live sensor readings separate from settings. A fresh activity starts without a fix.
     private var compassReading by mutableStateOf(CompassReading())
@@ -67,6 +74,11 @@ class MainActivity : ComponentActivity() {
             updateGpsSubscription()
         }
 
+    private val activityPermissionRequest =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            stepPermission = hasStepPermission()
+        }
+
     private val gpsListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             // Both timestamps use elapsed time since boot. Ignore late fixes that would move us backward.
@@ -75,6 +87,7 @@ class MainActivity : ComponentActivity() {
                 location.elapsedRealtimeNanos >= previousTime
             ) {
                 fix = location
+                if (paceTracker.active) paceTracker.onFix(location)
             }
         }
 
@@ -96,6 +109,7 @@ class MainActivity : ComponentActivity() {
         coordinateFormat = preferences.getEnum("coordinateFormat", CoordinateFormat.DECIMAL_DEGREES)
         accuracyInFeet = preferences.getBoolean("accuracyInFeet", false)
         invertColors = preferences.getBoolean("invertColors", false)
+        savedPaceSteps = preferences.getInt("paceSteps100m", -1).takeIf { it >= 0 }
         refreshGpsState()
         updateSystemBars()
         // Pass readings down and receive user actions through callbacks. The activity owns writes to preferences.
@@ -104,6 +118,7 @@ class MainActivity : ComponentActivity() {
                 NavigationScreen(
                     tab = tab,
                     onTabChanged = {
+                        if (it != NavigationTab.PACE_COUNT) paceTracker.stop()
                         tab = it
                         updateCompassSubscription()
                         updateGpsSubscription()
@@ -132,6 +147,21 @@ class MainActivity : ComponentActivity() {
                         accuracyInFeet = it
                         preferences.edit { putBoolean("accuracyInFeet", it) }
                     },
+                    paceContent = { gpsReady ->
+                        PacePage(
+                            tracker = paceTracker,
+                            savedSteps = savedPaceSteps,
+                            stepPermission = stepPermission,
+                            gpsState = gpsState,
+                            gpsReady = gpsReady,
+                            gpsAccuracy = fix?.takeIf { it.hasAccuracy() }?.accuracy,
+                            startFailed = paceStartFailed,
+                            onGpsAction = ::enableGps,
+                            onStepPermission = ::requestStepPermission,
+                            onStart = ::startPaceTrial,
+                            onSave = ::savePaceSteps,
+                        )
+                    },
                 )
             }
         }
@@ -155,13 +185,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         foreground = true
+        stepPermission = hasStepPermission()
         updateCompassSubscription()
         updateGpsSubscription()
     }
 
     override fun onPause() {
-        // Stop both listeners before handing the foreground to another activity or system dialog.
+        // Stop foreground sensor collection before handing control to another activity or system dialog.
         foreground = false
+        paceTracker.stop()
         updateCompassSubscription()
         updateGpsSubscription()
         super.onPause()
@@ -200,7 +232,8 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("MissingPermission")
     private fun updateGpsSubscription() {
         refreshGpsState()
-        val needsGps = foreground && (tab == NavigationTab.GPS || declinationMode == DeclinationMode.GPS)
+        val needsGps = foreground && (tab == NavigationTab.GPS || tab == NavigationTab.PACE_COUNT ||
+            declinationMode == DeclinationMode.GPS)
         val canListen = needsGps && hasPreciseLocation() && gpsState != GpsState.UNAVAILABLE
         if (canListen && !listeningForGps) {
             try {
@@ -251,6 +284,43 @@ class MainActivity : ComponentActivity() {
             putFloat("manualDeclination", degrees)
         }
         updateGpsSubscription() // Automatic declination can need GPS while the Compass tab is open.
+    }
+
+    private fun hasStepPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun requestStepPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val permission = Manifest.permission.ACTIVITY_RECOGNITION
+        if (preferences.getBoolean("requestedStepPermission", false) && !shouldShowRequestPermissionRationale(permission)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } else {
+            preferences.edit { putBoolean("requestedStepPermission", true) }
+            activityPermissionRequest.launch(permission)
+        }
+    }
+
+    private fun startPaceTrial() {
+        val start = fix ?: return
+        val age = SystemClock.elapsedRealtimeNanos() - start.elapsedRealtimeNanos
+        if (!foreground || tab != NavigationTab.PACE_COUNT || gpsState != GpsState.ENABLED ||
+            age >= PACE_FRESH_FIX_SECONDS * 1_000_000_000L
+        ) return
+        stepPermission = hasStepPermission()
+        if (!stepPermission) return
+        paceStartFailed = try {
+            !paceTracker.start(start)
+        } catch (_: SecurityException) {
+            stepPermission = hasStepPermission()
+            true
+        }
+    }
+
+    private fun savePaceSteps(steps: Int) {
+        savedPaceSteps = steps
+        preferences.edit { putInt("paceSteps100m", steps) }
     }
 
     private inline fun <reified T : Enum<T>> SharedPreferences.getEnum(key: String, default: T): T {
